@@ -1,0 +1,42 @@
+#  2001  ./bin/AMDuProfCLI collect --config assess -o ./results ./dft_compression pisica400.jpg 
+#  2002  /opt/AMDuProf_5.1-701/bin collect --config assess -o ./results ./dft_compression pisica400.jpg 
+#  2003  /opt/AMDuProf_5.1-701/bin/AMDuProfCLI collect --config assess -o ./results ./dft_compression pisica400.jpg 
+#  2004  sudo sysctl -w kernel.perf_event_paranoid=-1
+#  2005  /opt/AMDuProf_5.1-701/bin/AMDuProfCLI collect --config assess -o ./results ./dft_compression pisica400.jpg 
+#  2006  ls
+#  2007  /opt/AMDuProf_5.1-701/bin/AMDuProf ./results
+#  2008  /opt/AMDuProf_5.1-701/bin/AMDuProf
+#  2009  export AMDUPROF_GUI_WORKAROUND=1
+#  2010  /opt/AMDuProf_5.1-701/bin/AMDuProf
+#  2011  /opt/AMDuProf_5.1-701/bin/AMDuProf ./results
+#  2012  /opt/AMDuProf_5.1-701/bin/AMDuProf
+
+
+#  listare configs: /opt/AMDuProf_5.1-701/bin/AMDuProfCLI info --list collect-configs
+
+# taote analizele: /opt/AMDuProf_5.1-701/bin/AMDuProfCLI collect --config assess -o ./results/assess ./dft_compression pisica400.jpg
+
+# /opt/AMDuProf_5.1-701/bin/AMDuProfCLI collect --config assess_ext -o ./results/assess_ext ./dft_compression pisica400.jpg
+
+# /opt/AMDuProf_5.1-701/bin/AMDuProfCLI collect --config overview -o ./results/overview ./dft_compression pisica400.jpg
+
+# /opt/AMDuProf_5.1-701/bin/AMDuProfCLI collect --config hotspots -o ./results/hotspots ./dft_compression pisica400.jpg
+
+# /opt/AMDuProf_5.1-701/bin/AMDuProfCLI collect --config tbp -o ./results/tbp ./dft_compression pisica400.jpg
+
+# /opt/AMDuProf_5.1-701/bin/AMDuProfCLI collect --config ibs -o ./results/ibs ./dft_compression pisica400.jpg
+
+# /opt/AMDuProf_5.1-701/bin/AMDuProfCLI collect --config memory -o ./results/memory ./dft_compression pisica400.jpg
+
+# /opt/AMDuProf_5.1-701/bin/AMDuProfCLI collect --config data_access -o ./results/data_access ./dft_compression pisica400.jpg
+
+# /opt/AMDuProf_5.1-701/bin/AMDuProfCLI collect --config inst_access -o ./results/inst_access ./dft_compression pisica400.jpg
+
+# /opt/AMDuProf_5.1-701/bin/AMDuProfCLI collect --config branch -o ./results/branch ./dft_compression pisica400.jpg
+
+# /opt/AMDuProf_5.1-701/bin/AMDuProfCLI collect --config threading -o ./results/threading ./dft_compression pisica400.jpg
+
+# /opt/AMDuProf_5.1-701/bin/AMDuProfCLI collect --config cpi -o ./results/cpi ./dft_compression pisica400.jpg
+
+
+Timp de plecare local inainte de OpenMP: 33.5s

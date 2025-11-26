@@ -153,7 +153,7 @@ void compress_channel_fft(const vector<vector<double>> &channel, vector<vector<d
 int main(int argc, char *argv[])
 {
     string input_file;
-    string output_file = "serial_compressed_dft.jpg";
+    string output_file = "serial_filtered_dft.jpg";
     string output_original = "serial_original_copy.jpg";
     int keepPercentage;
 
@@ -239,11 +239,11 @@ int main(int argc, char *argv[])
 
     if (!stbi_write_jpg(output_file.c_str(), width, height, channels, output.data(), 90))
     {
-        cerr << "Error writing compressed image" << endl;
+        cerr << "Error writing filtered image" << endl;
         return 1;
     }
 
-    cout << "Compressed image saved as: " << output_file << endl;
+    cout << "Filtered image saved as: " << output_file << endl;
     cout << "Original image saved as: " << output_original << endl;
     return 0;
 }
