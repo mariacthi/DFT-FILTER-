@@ -214,16 +214,27 @@ int main(int argc, char *argv[])
     }
     stbi_image_free(img);
 
-    cout << "Processing Red channel..." << endl;
-    vector<vector<double>> R_comp, G_comp, B_comp;
-    compress_channel_fft(R, R_comp, width, height, keepPercentage);
-
-    cout << "Processing Green channel..." << endl;
-    compress_channel_fft(G, G_comp, width, height, keepPercentage);
-
-    cout << "Processing Blue channel..." << endl;
-    compress_channel_fft(B, B_comp, width, height, keepPercentage);
-
+    #pragma omp parallel sections
+    {
+        #pragma omp section
+        {
+            cout << "Processing Red channel on thread " << omp_get_thread_num() << endl;
+            compress_channel_fft(R, R_comp, width, height, keepPercentage);
+        }
+    }
+    
+        #pragma omp section
+        {
+            cout << "Processing Green channel on thread " << omp_get_thread_num() << endl;
+            compress_channel_fft(G, G_comp, width, height, keepPercentage);
+        }
+    
+        #pragma omp section
+        {
+            cout << "Processing Blue channel on thread " << omp_get_thread_num() << endl;
+            compress_channel_fft(B, B_comp, width, height, keepPercentage);
+        }
+    }
     vector<unsigned char> output(width * height * channels);
     for (int y = 0; y < height; ++y)
     {

@@ -79,4 +79,6 @@ Din ceea ce am vazut in profiler, dar si din o simpla analiza a codului putem sa
 Am inceput prin a scrie o scurta [Descriere](#descriere) a programului si a problemei pe care dorim sa o rezolvam.
 Am realizat [Implementarea seriala](#implementarea-seriala), identificand functiile costisitoare documentate în [Top Hotspots](#top-hotspots), precum ierarhia de [Functii Apelante/Apelate](#functii-apelanteapelate). Pe baza primelor rezultate am formulat o premisa de la care pornim cu paralelizarea [Concluzii](#concluzii-paralelizare).
 
-## Saptaman 2 -> 26.11.2025 - 02.12.2025
+## Saptamana 2 -> 26.11.2025 - 02.12.2025
+
+Am facut o mica modificare in codul serial, care nu afecteaza practic deloc analiza facuta anterior, dar adauga un nivel de complexitate in plus pentru paralelizare. Acum pragul pentru filtrare nu mai este o valoare citita la input, ci este calculat un threshold bazat pe magnitudinea maxima a coeficientilor DFT. Astfel, pragul este egal cu `max_magnitude * THRESHOLD_FACTOR`, unde `THRESHOLD_FACTOR` este o constanta definita la inceputul codului. Aceasta modificare va impune la paralelizare o metoda de a face threadurile sa astepte pana cand valoarea este calculata.
