@@ -23,6 +23,10 @@ Aceasta implementare nu constituie un mod de a compresa imaginea, deoarece reali
 
 # Implementarea seriala
 
+### Timp Plecare
+
+![Timp Plecare](serial_images/timp_serial.png)
+
 ### Top Hotspots
 
 ![Top Hotspots](serial_images/top_hotspots.png)
@@ -47,14 +51,14 @@ Din moment ce implementarea este pur seriala, rezultatele sunt de asteptat: se f
 **Ierarhia funcțiilor:**
 
 1. **`main` → `compress_channel_fft` (99.9% total, 0s self)**
-   - Funcția principală care orchestrează întreaga compresie
-   - Tot timpul este delegat funcțiilor apelate
+   - Functia principala care incepe intreaga filtrare
+   - Tot timpul este delegat functiilor apelate
 
-2. **`compress_channel_fft` apelează:**
-   - `dft_2d` (50.1% total, 0s self) - transformata directă
-   - `idft_2d` (49.8% total, 0s self) - transformata inversă
+2. **`compress_channel_fft` apeleaza:**
+   - `dft_2d` (50.1% total, 0s self) - transformata directa
+   - `idft_2d` (49.8% total, 0s self) - transformata inversa
 
-3. **`dft_2d` și `idft_2d` apelează respectiv:**
+3. **`dft_2d` si `idft_2d` apeleaza respectiv:**
    - `dft_1d` (50.0%, 4.980s self time)
    - `idft_1d` (49.7%, 5.099s self time)
 
