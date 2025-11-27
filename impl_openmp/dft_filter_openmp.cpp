@@ -192,6 +192,7 @@ int main(int argc, char *argv[])
     string output_file = "openmp_filtered_dft.jpg";
     string output_original = "openmp_original_copy.jpg";
 
+    omp_set_num_threads(12);
     omp_set_nested(1);
 
     if (argc == 2)
