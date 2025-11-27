@@ -7,5 +7,5 @@ clean:
 	rm -f openmp_original_copy.jpg
 .PHONY: build clean
 
-run: build
-	./dft_filter_openmp
+run: 
+	./dft_filter_openmp ../pisica400.jpg

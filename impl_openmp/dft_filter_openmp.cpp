@@ -10,6 +10,8 @@
 #include <complex>
 #include <omp.h>
 
+#define THRESHOLD_FACTOR 0.001
+
 using namespace std;
 
 const double PI = M_PI;
@@ -18,6 +20,8 @@ vector<complex<double>> dft_1d(const vector<complex<double>> &signal)
 {
     int N = signal.size();
     vector<complex<double>> result(N, 0);
+
+    #pragma omp parallel for
     for (int k = 0; k < N; ++k)
     {
         for (int n = 0; n < N; ++n)
@@ -34,6 +38,8 @@ vector<complex<double>> idft_1d(const vector<complex<double>> &signal)
 {
     int N = signal.size();
     vector<complex<double>> result(N, 0);
+
+    #pragma omp parallel for
     for (int k = 0; k < N; ++k)
     {
         for (int n = 0; n < N; ++n)
@@ -53,12 +59,16 @@ vector<vector<complex<double>>> dft_2d(const vector<vector<complex<double>>> &im
     int cols = image[0].size();
 
     vector<vector<complex<double>>> temp(rows, vector<complex<double>>(cols));
+
+    #pragma omp parallel for
     for (int i = 0; i < rows; ++i)
     {
         temp[i] = dft_1d(image[i]);
     }
 
     vector<vector<complex<double>>> result(rows, vector<complex<double>>(cols));
+
+    #pragma omp parallel for
     for (int j = 0; j < cols; ++j)
     {
         vector<complex<double>> column(rows);
@@ -82,12 +92,16 @@ vector<vector<complex<double>>> idft_2d(const vector<vector<complex<double>>> &f
     int cols = freq[0].size();
 
     vector<vector<complex<double>>> temp(rows, vector<complex<double>>(cols));
+
+    #pragma omp parallel for
     for (int i = 0; i < rows; ++i)
     {
         temp[i] = idft_1d(freq[i]);
     }
 
     vector<vector<complex<double>>> result(rows, vector<complex<double>>(cols));
+
+    #pragma omp parallel for
     for (int j = 0; j < cols; ++j)
     {
         vector<complex<double>> column(rows);
@@ -105,8 +119,7 @@ vector<vector<complex<double>>> idft_2d(const vector<vector<complex<double>>> &f
     return result;
 }
 
-void compress_channel_fft(const vector<vector<double>> &channel, vector<vector<double>> &output,
-                          int width, int height, int keepPercentage)
+void compress_channel_fft(const vector<vector<double>> &channel, vector<vector<double>> &output, int width, int height)
 {
     output.resize(height, vector<double>(width, 0));
 
@@ -121,23 +134,45 @@ void compress_channel_fft(const vector<vector<double>> &channel, vector<vector<d
 
     vector<vector<complex<double>>> freq_domain = dft_2d(complex_channel);
 
-    double fraction = keepPercentage / 100.0;
+    double max_magnitude = 0.0;
 
-    int keep_rows = max(1, (int)(height * sqrt(fraction) / 2));
-    int keep_cols = max(1, (int)(width * sqrt(fraction) / 2));
-
+    #pragma omp parallel for reduction(max : max_magnitude)
     for (int i = 0; i < height; ++i)
     {
         for (int j = 0; j < width; ++j)
         {
-            bool low_freq_row = (i < keep_rows) || (i >= height - keep_rows);
-            bool low_freq_col = (j < keep_cols) || (j >= width - keep_cols);
+            double mag = abs(freq_domain[i][j]);
+            if (mag > max_magnitude)
+            {
+                max_magnitude = mag;
+            }
+        }
+    }
 
-            if (!(low_freq_row && low_freq_col))
+    double threshold = max_magnitude * THRESHOLD_FACTOR;
+
+    int coeffs_kept = 0;
+
+    #pragma omp parallel for reduction(+:coeffs_kept)
+    for (int i = 0; i < height; ++i)
+    {
+        for (int j = 0; j < width; ++j)
+        {
+            if (abs(freq_domain[i][j]) < threshold)
             {
                 freq_domain[i][j] = complex<double>(0, 0);
             }
+            else
+            {
+                coeffs_kept++;
+            }
         }
+    }
+
+    #pragma omp critical
+    {
+        cout << "  Max magnitude: " << max_magnitude << ", Threshold: " << threshold << endl;
+        cout << "  Coefficients kept: " << coeffs_kept << "/" << (width * height) << " (" << (100.0 * coeffs_kept / (width * height)) << "%)" << endl;
     }
 
     vector<vector<complex<double>>> reconstructed = idft_2d(freq_domain);
@@ -156,27 +191,16 @@ int main(int argc, char *argv[])
     string input_file;
     string output_file = "openmp_filtered_dft.jpg";
     string output_original = "openmp_original_copy.jpg";
-    int keepPercentage;
 
-    if (argc == 3)
-    {
-        int k = atoi(argv[2]);
-        if (k < 1 || k > 100)
-        {
-            cerr << "Keep percentage must be between 1 and 100" << endl;
-            return 1;
-        }
-        input_file = argv[1];
-        keepPercentage = k;
-    }
-    else if (argc == 2)
+    omp_set_nested(1);
+
+    if (argc == 2)
     {
         input_file = argv[1];
-        keepPercentage = 5;
     }
     else
     {
-        cerr << "Usage: " << argv[0] << " <input_image> [keep_percentage (1-100, default 5)]" << endl;
+        cerr << "Usage: " << argv[0] << " <input_image>" << endl;
         return 1;
     }
 
@@ -189,7 +213,6 @@ int main(int argc, char *argv[])
     }
 
     cout << "Image successfully loaded " << width << "x" << height << ", Nr channels: " << channels << endl;
-    cout << "Keeping " << keepPercentage << "% of frequency coefficients" << endl;
 
     if (!stbi_write_jpg(output_original.c_str(), width, height, channels, img, 90))
     {
@@ -214,27 +237,36 @@ int main(int argc, char *argv[])
     }
     stbi_image_free(img);
 
+    vector<vector<double>> R_comp, G_comp, B_comp;
+
     #pragma omp parallel sections
     {
         #pragma omp section
         {
-            cout << "Processing Red channel on thread " << omp_get_thread_num() << endl;
-            compress_channel_fft(R, R_comp, width, height, keepPercentage);
+            #pragma omp critical
+            {
+                cout << "Processing Red channel on thread " << omp_get_thread_num() << "..." << endl;
+            }
+            compress_channel_fft(R, R_comp, width, height);
         }
-    }
-    
         #pragma omp section
         {
-            cout << "Processing Green channel on thread " << omp_get_thread_num() << endl;
-            compress_channel_fft(G, G_comp, width, height, keepPercentage);
+            #pragma omp critical
+            {
+                cout << "Processing Green channel on thread " << omp_get_thread_num() << "..." << endl;
+            }
+            compress_channel_fft(G, G_comp, width, height);
         }
-    
         #pragma omp section
         {
-            cout << "Processing Blue channel on thread " << omp_get_thread_num() << endl;
-            compress_channel_fft(B, B_comp, width, height, keepPercentage);
+            #pragma omp critical
+            {
+                cout << "Processing Blue channel on thread " << omp_get_thread_num() << "..." << endl;
+            }
+            compress_channel_fft(B, B_comp, width, height);
         }
     }
+
     vector<unsigned char> output(width * height * channels);
     for (int y = 0; y < height; ++y)
     {

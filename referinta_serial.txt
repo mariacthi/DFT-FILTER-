@@ -1,0 +1,16 @@
+Image successfully loaded 400x400, Nr channels: 3
+Processing Red channel...
+  Max magnitude: 2.31414e+07, Threshold: 23141.4
+  Coefficients kept: 3472/160000 (2.17%)
+Processing Green channel...
+  Max magnitude: 1.81067e+07, Threshold: 18106.7
+  Coefficients kept: 4368/160000 (2.73%)
+Processing Blue channel...
+  Max magnitude: 1.48349e+07, Threshold: 14834.9
+  Coefficients kept: 5370/160000 (3.35625%)
+Filtered image saved as: serial_filtered_dft.jpg
+Original image saved as: serial_original_copy.jpg
+
+real    0m33,790s
+user    0m33,748s
+sys     0m0,037s
