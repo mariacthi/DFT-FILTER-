@@ -3,11 +3,8 @@
 
 #include "../stb_image.h"
 #include "../stb_image_write.h"
-// https://github.com/nothings/stb
-// biblioteca de read/write imagini fara optimizari
 
 #include <bits/stdc++.h>
-#include <complex>
 #include <mpi.h>
 
 #define THRESHOLD_FACTOR 0.001
@@ -16,221 +13,292 @@ using namespace std;
 
 const double PI = M_PI;
 
-// rank global pentru mesaje
-int WORLD_RANK = 0;
-int WORLD_SIZE = 1;
-
-vector<complex<double>> dft_1d(const vector<complex<double>> &signal)
-{
+vector<complex<double>> dft_1d(const vector<complex<double>> &signal) {
     int N = signal.size();
     vector<complex<double>> result(N, 0);
-    for (int k = 0; k < N; ++k)
-    {
-        for (int n = 0; n < N; ++n)
-        {
+
+    for (int k = 0; k < N; ++k) {
+        for (int n = 0; n < N; ++n) {
             double angle = 2.0 * PI * k * n / N;
             complex<double> expo(cos(angle), -sin(angle));
             result[k] += signal[n] * expo;
         }
     }
+
     return result;
 }
 
-vector<complex<double>> idft_1d(const vector<complex<double>> &signal)
-{
+vector<complex<double>> idft_1d(const vector<complex<double>> &signal) {
     int N = signal.size();
     vector<complex<double>> result(N, 0);
-    for (int k = 0; k < N; ++k)
-    {
-        for (int n = 0; n < N; ++n)
-        {
+
+    for (int k = 0; k < N; ++k) {
+        for (int n = 0; n < N; ++n) {
             double angle = 2.0 * PI * k * n / N;
             complex<double> expo(cos(angle), sin(angle));
             result[k] += signal[n] * expo;
         }
         result[k] /= N;
     }
+
     return result;
 }
 
-vector<vector<complex<double>>> dft_2d(const vector<vector<complex<double>>> &image)
-{
+// DFT 2D / IDFT 2D - PARALELIZARE PE RÂNDURI/COLOANE
+// Distribuim randurile/coloanele intre procese
+// Fiecare proces apelează dft_1d secvențial pentru datele sale
+
+vector<vector<complex<double>>> dft_2d(const vector<vector<complex<double>>> &image, MPI_Comm comm) {
+    int rank, size;
+    MPI_Comm_rank(comm, &rank);
+    MPI_Comm_size(comm, &size);
+
     int rows = image.size();
     int cols = image[0].size();
 
     vector<vector<complex<double>>> temp(rows, vector<complex<double>>(cols));
-    for (int i = 0; i < rows; ++i)
-    {
+    vector<vector<complex<double>>> result(rows, vector<complex<double>>(cols));
+
+    //1. Distribuie randurile între procese
+    int chunk_size = (rows + size - 1) / size;
+    int start_row = rank * chunk_size;
+    int end_row = min(start_row + chunk_size, rows);
+
+    // Fiecare proces apeleaza dft_1d secvențial pentru randurile sale
+    for (int i = start_row; i < end_row; ++i) {
         temp[i] = dft_1d(image[i]);
     }
 
-    vector<vector<complex<double>>> result(rows, vector<complex<double>>(cols));
-    for (int j = 0; j < cols; ++j)
-    {
+    // Fiecare proces trimite randurile sale catre toate celelalte
+    for (int i = 0; i < rows; ++i) {
+        int owner = min(i / chunk_size, size - 1);
+        MPI_Bcast(temp[i].data(), cols * 2, MPI_DOUBLE, owner, comm);
+    }
+
+    MPI_Barrier(comm);
+
+    //2. Distribuie coloanele între procese
+    int col_chunk_size = (cols + size - 1) / size;
+    int start_col = rank * col_chunk_size;
+    int end_col = min(start_col + col_chunk_size, cols);
+
+    // Proceseaza coloanele cu dft_1d secvențial
+    vector<vector<complex<double>>> local_result(rows, vector<complex<double>>(cols, 0));
+    for (int j = start_col; j < end_col; ++j) {
         vector<complex<double>> column(rows);
-        for (int i = 0; i < rows; ++i)
-        {
+        for (int i = 0; i < rows; ++i) {
             column[i] = temp[i][j];
         }
+
         vector<complex<double>> transformed_col = dft_1d(column);
-        for (int i = 0; i < rows; ++i)
-        {
-            result[i][j] = transformed_col[i];
+
+        for (int i = 0; i < rows; ++i) {
+            local_result[i][j] = transformed_col[i];
         }
     }
+
+    // Combinare rezultate
+    for (int j = 0; j < cols; ++j) {
+        int owner = min(j / col_chunk_size, size - 1);
+        vector<double> col_data(rows * 2);
+
+        if (rank == owner) {
+            for (int i = 0; i < rows; ++i) {
+                col_data[i * 2] = local_result[i][j].real();
+                col_data[i * 2 + 1] = local_result[i][j].imag();
+            }
+        }
+
+        MPI_Bcast(col_data.data(), rows * 2, MPI_DOUBLE, owner, comm);
+
+        for (int i = 0; i < rows; ++i) {
+            result[i][j] = complex<double>(col_data[i * 2], col_data[i * 2 + 1]);
+        }
+    }
+
+    MPI_Barrier(comm);
 
     return result;
 }
 
-vector<vector<complex<double>>> idft_2d(const vector<vector<complex<double>>> &freq)
-{
+vector<vector<complex<double>>> idft_2d(const vector<vector<complex<double>>> &freq, MPI_Comm comm) {
+    int rank, size;
+    MPI_Comm_rank(comm, &rank);
+    MPI_Comm_size(comm, &size);
+
     int rows = freq.size();
     int cols = freq[0].size();
 
     vector<vector<complex<double>>> temp(rows, vector<complex<double>>(cols));
-    for (int i = 0; i < rows; ++i)
-    {
+    vector<vector<complex<double>>> result(rows, vector<complex<double>>(cols));
+
+    //1. Distribuie randurile intre procese
+    int chunk_size = (rows + size - 1) / size;
+    int start_row = rank * chunk_size;
+    int end_row = min(start_row + chunk_size, rows);
+
+    for (int i = start_row; i < end_row; ++i) {
         temp[i] = idft_1d(freq[i]);
     }
 
-    vector<vector<complex<double>>> result(rows, vector<complex<double>>(cols));
-    for (int j = 0; j < cols; ++j)
-    {
+    for (int i = 0; i < rows; ++i) {
+        int owner = min(i / chunk_size, size - 1);
+        MPI_Bcast(temp[i].data(), cols * 2, MPI_DOUBLE, owner, comm);
+    }
+
+    MPI_Barrier(comm);
+
+    //2. Distribuie coloanele intre procese
+    int col_chunk_size = (cols + size - 1) / size;
+    int start_col = rank * col_chunk_size;
+    int end_col = min(start_col + col_chunk_size, cols);
+
+    vector<vector<complex<double>>> local_result(rows, vector<complex<double>>(cols, 0));
+    for (int j = start_col; j < end_col; ++j) {
         vector<complex<double>> column(rows);
-        for (int i = 0; i < rows; ++i)
-        {
+        for (int i = 0; i < rows; ++i) {
             column[i] = temp[i][j];
         }
+
         vector<complex<double>> transformed_col = idft_1d(column);
-        for (int i = 0; i < rows; ++i)
-        {
-            result[i][j] = transformed_col[i];
+
+        for (int i = 0; i < rows; ++i) {
+            local_result[i][j] = transformed_col[i];
         }
     }
+
+    // Combinare rezultate
+    for (int j = 0; j < cols; ++j) {
+        int owner = min(j / col_chunk_size, size - 1);
+        vector<double> col_data(rows * 2);
+
+        if (rank == owner) {
+            for (int i = 0; i < rows; ++i) {
+                col_data[i * 2] = local_result[i][j].real();
+                col_data[i * 2 + 1] = local_result[i][j].imag();
+            }
+        }
+
+        MPI_Bcast(col_data.data(), rows * 2, MPI_DOUBLE, owner, comm);
+
+        for (int i = 0; i < rows; ++i) {
+            result[i][j] = complex<double>(col_data[i * 2], col_data[i * 2 + 1]);
+        }
+    }
+
+    MPI_Barrier(comm);
 
     return result;
 }
 
 void compress_channel_fft(const vector<vector<double>> &channel,
                           vector<vector<double>> &output,
-                          int width, int height)
-{
+                          int width, int height,
+                          MPI_Comm comm) {
+    int rank, size;
+    MPI_Comm_rank(comm, &rank);
+    MPI_Comm_size(comm, &size);
+
     output.resize(height, vector<double>(width, 0));
 
+    // Conversie la complex (fiecare proces face asta - date replicate)
     vector<vector<complex<double>>> complex_channel(height, vector<complex<double>>(width));
-    for (int i = 0; i < height; ++i)
-    {
-        for (int j = 0; j < width; ++j)
-        {
+    for (int i = 0; i < height; ++i) {
+        for (int j = 0; j < width; ++j) {
             complex_channel[i][j] = complex<double>(channel[i][j], 0);
         }
     }
+    vector<vector<complex<double>>> freq_domain = dft_2d(complex_channel, comm);
 
-    vector<vector<complex<double>>> freq_domain = dft_2d(complex_channel);
+    // #pragma omp parallel for reduction(max:max_magnitude)
+    int chunk_size = (height + size - 1) / size;
+    int start_i = rank * chunk_size;
+    int end_i = min(start_i + chunk_size, height);
 
-    double max_magnitude = 0.0;
-    for (int i = 0; i < height; ++i)
-    {
-        for (int j = 0; j < width; ++j)
-        {
+    double local_max = 0.0;
+    for (int i = start_i; i < end_i; ++i) {
+        for (int j = 0; j < width; ++j) {
             double mag = abs(freq_domain[i][j]);
-            if (mag > max_magnitude)
-            {
-                max_magnitude = mag;
+            if (mag > local_max) {
+                local_max = mag;
             }
         }
     }
 
-    double threshold = max_magnitude * THRESHOLD_FACTOR;
+    // MPI reduction pentru max (echivalent cu reduction(max:))
+    double global_max = 0.0;
+    MPI_Allreduce(&local_max, &global_max, 1, MPI_DOUBLE, MPI_MAX, comm);
 
-    int coeffs_kept = 0;
-    for (int i = 0; i < height; ++i)
-    {
-        for (int j = 0; j < width; ++j)
-        {
-            if (abs(freq_domain[i][j]) < threshold)
-            {
+    double threshold = global_max * THRESHOLD_FACTOR;
+
+    // #pragma omp parallel for reduction(+:coeffs_kept)
+    int local_coeffs = 0;
+    for (int i = start_i; i < end_i; ++i) {
+        for (int j = 0; j < width; ++j) {
+            if (abs(freq_domain[i][j]) < threshold) {
                 freq_domain[i][j] = complex<double>(0, 0);
-            }
-            else
-            {
-                coeffs_kept++;
+            } else {
+                local_coeffs++;
             }
         }
     }
 
-    cout << "[Rank " << WORLD_RANK << "]  Max magnitude: " << max_magnitude
-         << ", Threshold: " << threshold << endl;
-    cout << "[Rank " << WORLD_RANK << "]  Coefficients kept: " << coeffs_kept
-         << "/" << (width * height) << " ("
-         << (100.0 * coeffs_kept / (width * height)) << "%)" << endl;
+    int global_coeffs = 0;
+    MPI_Allreduce(&local_coeffs, &global_coeffs, 1, MPI_INT, MPI_SUM, comm);
 
-    vector<vector<complex<double>>> reconstructed = idft_2d(freq_domain);
 
-    for (int i = 0; i < height; ++i)
-    {
-        for (int j = 0; j < width; ++j)
-        {
+    for (int i = 0; i < height; ++i) {
+        int owner = min(i / chunk_size, size - 1);
+        MPI_Bcast(freq_domain[i].data(), width * 2, MPI_DOUBLE, owner, comm);
+    }
+
+    MPI_Barrier(comm);
+
+    if (rank == 0) {
+        cout << "  Max magnitude: " << global_max << ", Threshold: " << threshold << endl;
+        cout << "  Coefficients kept: " << global_coeffs << "/" << (width * height)
+             << " (" << (100.0 * global_coeffs / (width * height)) << "%)" << endl;
+    }
+
+    vector<vector<complex<double>>> reconstructed = idft_2d(freq_domain, comm);
+
+    // Extrage partea reală
+    for (int i = 0; i < height; ++i) {
+        for (int j = 0; j < width; ++j) {
             output[i][j] = reconstructed[i][j].real();
         }
     }
 }
 
-// helper ca să trecem din flat (1D) în 2D
-void flat_to_2d(const vector<double> &flat,
-                vector<vector<double>> &mat,
-                int width, int height)
-{
-    mat.assign(height, vector<double>(width));
-    for (int y = 0; y < height; ++y)
-    {
-        for (int x = 0; x < width; ++x)
-        {
-            mat[y][x] = flat[y * width + x];
-        }
-    }
-}
-
-// helper ca să trecem din 2D în flat (1D)
-void to_flat(const vector<vector<double>> &mat,
-             vector<double> &flat,
-             int width, int height)
-{
-    flat.assign(width * height, 0.0);
-    for (int y = 0; y < height; ++y)
-    {
-        for (int x = 0; x < width; ++x)
-        {
-            flat[y * width + x] = mat[y][x];
-        }
-    }
-}
-
-int main(int argc, char *argv[])
-{
+int main(int argc, char *argv[]) {
     MPI_Init(&argc, &argv);
-    MPI_Comm_rank(MPI_COMM_WORLD, &WORLD_RANK);
-    MPI_Comm_size(MPI_COMM_WORLD, &WORLD_SIZE);
+
+    int world_rank, world_size;
+    MPI_Comm_rank(MPI_COMM_WORLD, &world_rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &world_size);
 
     string input_file;
     string output_file = "mpi_filtered_dft.jpg";
     string output_original = "mpi_original_copy.jpg";
 
-    int width = 0, height = 0, channels = 0;
-    vector<double> R_flat, G_flat, B_flat;
-
-    if (WORLD_RANK == 0)
-    {
-        if (argc != 2)
-        {
-            cerr << "Usage: " << argv[0] << " <input_image>" << endl;
-            MPI_Abort(MPI_COMM_WORLD, 1);
-        }
+    if (argc == 2) {
         input_file = argv[1];
+    } else {
+        if (world_rank == 0) {
+            cerr << "Usage: " << argv[0] << " <input_image>" << endl;
+        }
+        MPI_Finalize();
+        return 1;
+    }
 
-        unsigned char *img = stbi_load(input_file.c_str(), &width, &height, &channels, 0);
-        if (!img)
-        {
+    int width, height, channels;
+    unsigned char *img = nullptr;
+    vector<vector<double>> R, G, B;
+
+    // Doar procesul 0 citește imaginea
+    if (world_rank == 0) {
+        img = stbi_load(input_file.c_str(), &width, &height, &channels, 0);
+        if (!img) {
             cerr << "Image can't be read: " << input_file << endl;
             MPI_Abort(MPI_COMM_WORLD, 1);
         }
@@ -238,190 +306,122 @@ int main(int argc, char *argv[])
         cout << "Image successfully loaded " << width << "x" << height
              << ", Nr channels: " << channels << endl;
 
-        if (!stbi_write_jpg(output_original.c_str(), width, height, channels, img, 90))
-        {
+        if (!stbi_write_jpg(output_original.c_str(), width, height, channels, img, 90)) {
             cerr << "Error writing copy image" << endl;
             stbi_image_free(img);
             MPI_Abort(MPI_COMM_WORLD, 1);
         }
 
-        int num_pixels = width * height;
-        R_flat.assign(num_pixels, 0.0);
-        G_flat.assign(num_pixels, 0.0);
-        B_flat.assign(num_pixels, 0.0);
+        // Extrage canalele
+        R.resize(height, vector<double>(width, 0));
+        G.resize(height, vector<double>(width, 0));
+        B.resize(height, vector<double>(width, 0));
 
-        for (int y = 0; y < height; ++y)
-        {
-            for (int x = 0; x < width; ++x)
-            {
-                int idx_img = (y * width + x) * channels;
-                int idx = y * width + x;
-
-                R_flat[idx] = img[idx_img];
-                if (channels > 1)
-                    G_flat[idx] = img[idx_img + 1];
-                else
-                    G_flat[idx] = R_flat[idx];
-
-                if (channels > 2)
-                    B_flat[idx] = img[idx_img + 2];
-                else
-                    B_flat[idx] = R_flat[idx];
+        for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+                int idx = (y * width + x) * channels;
+                R[y][x] = img[idx];
+                G[y][x] = (channels > 1) ? img[idx + 1] : R[y][x];
+                B[y][x] = (channels > 2) ? img[idx + 2] : R[y][x];
             }
         }
-
         stbi_image_free(img);
     }
 
-    // Broadcast dimensiuni și număr de canale
+    // Broadcast dimensiunile imaginii
     MPI_Bcast(&width, 1, MPI_INT, 0, MPI_COMM_WORLD);
     MPI_Bcast(&height, 1, MPI_INT, 0, MPI_COMM_WORLD);
     MPI_Bcast(&channels, 1, MPI_INT, 0, MPI_COMM_WORLD);
 
-    if (width == 0 || height == 0 || channels == 0)
-    {
-        MPI_Finalize();
-        return 1;
+    if (world_rank != 0) {
+        R.resize(height, vector<double>(width, 0));
+        G.resize(height, vector<double>(width, 0));
+        B.resize(height, vector<double>(width, 0));
     }
 
-    int num_pixels = width * height;
-
-    // Alte procese își alocă bufferele de intrare
-    if (WORLD_RANK != 0)
-    {
-        R_flat.assign(num_pixels, 0.0);
-        G_flat.assign(num_pixels, 0.0);
-        B_flat.assign(num_pixels, 0.0);
+    // Broadcast datele canalelor
+    for (int i = 0; i < height; ++i) {
+        MPI_Bcast(R[i].data(), width, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+        MPI_Bcast(G[i].data(), width, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+        MPI_Bcast(B[i].data(), width, MPI_DOUBLE, 0, MPI_COMM_WORLD);
     }
 
-    // Trimitem datele de intrare tuturor
-    MPI_Bcast(R_flat.data(), num_pixels, MPI_DOUBLE, 0, MPI_COMM_WORLD);
-    if (channels > 1)
-        MPI_Bcast(G_flat.data(), num_pixels, MPI_DOUBLE, 0, MPI_COMM_WORLD);
-    if (channels > 2)
-        MPI_Bcast(B_flat.data(), num_pixels, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+    vector<vector<double>> R_comp, G_comp, B_comp;
 
-    // Buffere de ieșire pe master
-    vector<double> R_out_flat, G_out_flat, B_out_flat;
-    if (WORLD_RANK == 0)
-    {
-        R_out_flat.assign(num_pixels, 0.0);
-        if (channels > 1) G_out_flat.assign(num_pixels, 0.0);
-        if (channels > 2) B_out_flat.assign(num_pixels, 0.0);
-    }
+    if (world_size >= 3) {
+        int color = world_rank % 3;  // 0=Red, 1=Green, 2=Blue
 
-    // fiecare proces (rank < channels) procesează un canal
-    // canal 0 -> R, 1 -> G, 2 -> B
-    int used_procs = min(WORLD_SIZE, channels);
-    vector<double> local_out; // buffer de ieșire local, trimis la rank 0
+        MPI_Comm channel_comm;
+        MPI_Comm_split(MPI_COMM_WORLD, color, world_rank, &channel_comm);
 
-    auto process_one_channel = [&](int channel_index,
-                                   const vector<double> &in_flat,
-                                   vector<double> &out_flat)
-    {
-        vector<vector<double>> ch2D, ch_comp;
-        flat_to_2d(in_flat, ch2D, width, height);
+        int channel_rank;
+        MPI_Comm_rank(channel_comm, &channel_rank);
 
-        string name;
-        if (channel_index == 0) name = "Red";
-        else if (channel_index == 1) name = "Green";
-        else name = "Blue";
-
-        cout << "[Rank " << WORLD_RANK << "] Processing " << name << " channel..." << endl;
-        compress_channel_fft(ch2D, ch_comp, width, height);
-        to_flat(ch_comp, out_flat, width, height);
-    };
-
-    // procesele care au rank < used_procs se ocupă de canalele 0,1,2 (în limita channels)
-    if (WORLD_RANK < used_procs)
-    {
-        int c = WORLD_RANK; // canalul asociat acestui rank
-        const vector<double> *in_flat_ptr = nullptr;
-
-        if (c == 0)
-            in_flat_ptr = &R_flat;
-        else if (c == 1)
-            in_flat_ptr = &G_flat;
-        else if (c == 2)
-            in_flat_ptr = &B_flat;
-
-        if (in_flat_ptr != nullptr)
-        {
-            process_one_channel(c, *in_flat_ptr, local_out);
-
-            if (WORLD_RANK == 0)
-            {
-                // master își pune rezultatul direct în bufferul corect
-                if (c == 0) R_out_flat = local_out;
-                else if (c == 1 && channels > 1) G_out_flat = local_out;
-                else if (c == 2 && channels > 2) B_out_flat = local_out;
-
-                // cazul special: WORLD_SIZE == 2, channels == 3
-                // rank 0 mai proceseaza si canalul 2 (B)
-                if (WORLD_SIZE == 2 && channels == 3)
-                {
-                    process_one_channel(2, B_flat, local_out);
-                    B_out_flat = local_out;
-                }
+        for (int c = 0; c < 3; ++c) {
+            if (color == c && channel_rank == 0) {
+                const char* names[] = {"Red", "Green", "Blue"};
+                cout << "Processing " << names[c] << " channel on process group " << c << "..." << endl;
             }
-            else
-            {
-                // trimitem rezultatul la master, tag = indexul canalului
-                MPI_Send(local_out.data(), num_pixels, MPI_DOUBLE,
-                         0, c, MPI_COMM_WORLD);
-            }
-        }
-    }
-
-    // master strânge rezultatele
-    if (WORLD_RANK == 0)
-    {
-        for (int c = 0; c < channels; ++c)
-        {
-            // canalul 0 este deja făcut local
-            if (c == 0) continue;
-
-            // cazul special 2 procese, 3 canale: canalul 2 a fost calculat tot local
-            if (WORLD_SIZE == 2 && channels == 3 && c == 2)
-                continue;
-
-            int src_rank = c; // rank-ul care a procesat canalul c (c < used_procs)
-
-            if (src_rank >= WORLD_SIZE)
-                continue; // safety
-
-            vector<double> &target =
-                (c == 1 ? G_out_flat : B_out_flat);
-
-            target.assign(num_pixels, 0.0);
-            MPI_Recv(target.data(), num_pixels, MPI_DOUBLE,
-                     src_rank, c, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+            MPI_Barrier(MPI_COMM_WORLD);
         }
 
-        // construim imaginea finala din R_out_flat / G_out_flat / B_out_flat
+        if (color == 0) {
+            compress_channel_fft(R, R_comp, width, height, channel_comm);
+        } else if (color == 1) {
+            compress_channel_fft(G, G_comp, width, height, channel_comm);
+        } else {
+            compress_channel_fft(B, B_comp, width, height, channel_comm);
+        }
+
+        if (color != 0) R_comp.resize(height, vector<double>(width, 0));
+        if (color != 1) G_comp.resize(height, vector<double>(width, 0));
+        if (color != 2) B_comp.resize(height, vector<double>(width, 0));
+
+        int red_root = 0;
+        int green_root = 1;
+        int blue_root = 2;
+
+        for (int i = 0; i < height; ++i) {
+            MPI_Bcast(R_comp[i].data(), width, MPI_DOUBLE, red_root, MPI_COMM_WORLD);
+            MPI_Bcast(G_comp[i].data(), width, MPI_DOUBLE, green_root, MPI_COMM_WORLD);
+            MPI_Bcast(B_comp[i].data(), width, MPI_DOUBLE, blue_root, MPI_COMM_WORLD);
+        }
+
+        MPI_Comm_free(&channel_comm);
+
+    } else {
+        if (world_rank == 0) {
+            cout << "Processing Red channel..." << endl;
+        }
+        compress_channel_fft(R, R_comp, width, height, MPI_COMM_WORLD);
+
+        if (world_rank == 0) {
+            cout << "Processing Green channel..." << endl;
+        }
+        compress_channel_fft(G, G_comp, width, height, MPI_COMM_WORLD);
+
+        if (world_rank == 0) {
+            cout << "Processing Blue channel..." << endl;
+        }
+        compress_channel_fft(B, B_comp, width, height, MPI_COMM_WORLD);
+    }
+
+    MPI_Barrier(MPI_COMM_WORLD);
+
+    if (world_rank == 0) {
         vector<unsigned char> output(width * height * channels);
-        for (int y = 0; y < height; ++y)
-        {
-            for (int x = 0; x < width; ++x)
-            {
+        for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
                 int idx = (y * width + x) * channels;
-                int idx_flat = y * width + x;
-
-                output[idx] = static_cast<unsigned char>(
-                    max(0.0, min(255.0, R_out_flat[idx_flat])));
-
+                output[idx] = static_cast<unsigned char>(max(0.0, min(255.0, R_comp[y][x])));
                 if (channels > 1)
-                    output[idx + 1] = static_cast<unsigned char>(
-                        max(0.0, min(255.0, G_out_flat[idx_flat])));
-
+                    output[idx + 1] = static_cast<unsigned char>(max(0.0, min(255.0, G_comp[y][x])));
                 if (channels > 2)
-                    output[idx + 2] = static_cast<unsigned char>(
-                        max(0.0, min(255.0, B_out_flat[idx_flat])));
+                    output[idx + 2] = static_cast<unsigned char>(max(0.0, min(255.0, B_comp[y][x])));
             }
         }
 
-        if (!stbi_write_jpg(output_file.c_str(), width, height, channels, output.data(), 90))
-        {
+        if (!stbi_write_jpg(output_file.c_str(), width, height, channels, output.data(), 90)) {
             cerr << "Error writing filtered image" << endl;
             MPI_Finalize();
             return 1;
