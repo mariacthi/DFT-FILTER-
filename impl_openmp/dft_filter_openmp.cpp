@@ -12,6 +12,10 @@
 
 #define THRESHOLD_FACTOR 0.001
 
+#define SCHEDULE_TYPE static
+#define SCHEDULE_CHUNK 50
+#define NUMBER_OF_THREADS 8
+
 using namespace std;
 
 const double PI = M_PI;
@@ -21,7 +25,6 @@ vector<complex<double>> dft_1d(const vector<complex<double>> &signal)
     int N = signal.size();
     vector<complex<double>> result(N, 0);
 
-    #pragma omp parallel for
     for (int k = 0; k < N; ++k)
     {
         for (int n = 0; n < N; ++n)
@@ -39,7 +42,6 @@ vector<complex<double>> idft_1d(const vector<complex<double>> &signal)
     int N = signal.size();
     vector<complex<double>> result(N, 0);
 
-    #pragma omp parallel for
     for (int k = 0; k < N; ++k)
     {
         for (int n = 0; n < N; ++n)
@@ -60,7 +62,7 @@ vector<vector<complex<double>>> dft_2d(const vector<vector<complex<double>>> &im
 
     vector<vector<complex<double>>> temp(rows, vector<complex<double>>(cols));
 
-    #pragma omp parallel for
+    #pragma omp parallel for schedule(SCHEDULE_TYPE)
     for (int i = 0; i < rows; ++i)
     {
         temp[i] = dft_1d(image[i]);
@@ -68,7 +70,7 @@ vector<vector<complex<double>>> dft_2d(const vector<vector<complex<double>>> &im
 
     vector<vector<complex<double>>> result(rows, vector<complex<double>>(cols));
 
-    #pragma omp parallel for
+    #pragma omp parallel for schedule(SCHEDULE_TYPE)
     for (int j = 0; j < cols; ++j)
     {
         vector<complex<double>> column(rows);
@@ -93,7 +95,7 @@ vector<vector<complex<double>>> idft_2d(const vector<vector<complex<double>>> &f
 
     vector<vector<complex<double>>> temp(rows, vector<complex<double>>(cols));
 
-    #pragma omp parallel for
+    #pragma omp parallel for schedule(SCHEDULE_TYPE)
     for (int i = 0; i < rows; ++i)
     {
         temp[i] = idft_1d(freq[i]);
@@ -101,7 +103,7 @@ vector<vector<complex<double>>> idft_2d(const vector<vector<complex<double>>> &f
 
     vector<vector<complex<double>>> result(rows, vector<complex<double>>(cols));
 
-    #pragma omp parallel for
+    #pragma omp parallel for schedule(SCHEDULE_TYPE)
     for (int j = 0; j < cols; ++j)
     {
         vector<complex<double>> column(rows);
@@ -136,7 +138,6 @@ void compress_channel_fft(const vector<vector<double>> &channel, vector<vector<d
 
     double max_magnitude = 0.0;
 
-    #pragma omp parallel for reduction(max : max_magnitude)
     for (int i = 0; i < height; ++i)
     {
         for (int j = 0; j < width; ++j)
@@ -153,7 +154,6 @@ void compress_channel_fft(const vector<vector<double>> &channel, vector<vector<d
 
     int coeffs_kept = 0;
 
-    #pragma omp parallel for reduction(+:coeffs_kept)
     for (int i = 0; i < height; ++i)
     {
         for (int j = 0; j < width; ++j)
@@ -192,7 +192,7 @@ int main(int argc, char *argv[])
     string output_file = "openmp_filtered_dft.jpg";
     string output_original = "openmp_original_copy.jpg";
 
-    omp_set_num_threads(12);
+    omp_set_num_threads(NUMBER_OF_THREADS);
     omp_set_nested(1);
 
     if (argc == 2)

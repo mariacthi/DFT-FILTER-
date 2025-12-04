@@ -1,0 +1,67 @@
+54s serial
+- fara aflarea paralela a magnitudinii maxime si fara aplicarea pragului obtinem timp mai bun
+8 threads
+19.2s doar sectiuni pe canale
+11.6s dupa paralelizarea 2d
+12.8s dupa paralelizare 1d obisnuita
+12.7s dupa paralelizare 1d cu schedule static
+toate implementarile indiferent de chunk size sunt mai lente cu dynamic
+
+<!-- 1 thread -->
+static, chunk default: 54s
+
+<!-- 2 threads -->
+default: 40s
+indiferent de chunk size: 40s
+
+<!-- 4 threads -->
+default: 20.9s
+400: 25s
+200: 21s
+100: 21.3s
+50: 21.2s
+25: 20.9s
+10: 23.4s
+5: 21.4s
+
+<!-- 8 threads -->
+default: 12.0s
+400: 21.2s
+200: 16s
+100: 12.1s
+50: 12.5s
+25: 14.5s
+10: 11.5s
+5: 11.6s
+
+<!-- 12 threads -->
+default: 8.2s
+400: 8.3s
+200: 10.5s
+100: 10.6s
+50: 8.3s
+25: 9.1s
+10: 8.4s
+5: 8.6s
+
+<!-- 16 threads -->
+default: 6.35s
+400: 19.4s
+200: 16.1s
+100: 15.3s
+50: 15.2
+25: 11.3s
+10: 11.1s
+5: 6.4s
+
+<!-- 32 threads -->
+default: 3.55s
+400: 18.5s
+200: 9.8s
+100: 5.5s
+50: 4.1s
+25: 5.5s
+10: 3.3s
+5: 3.3s
+
+<!-- de facut tabel cu astia statici, de scris rezumat, de facut grafice speedup si eficienta -->

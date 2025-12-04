@@ -89,3 +89,23 @@ Am realizat o prima implementare paralela pentru Ptreads, in care am paralelizat
 
 Am realizat prima implementare si pentru MPI: funcțiile dft_1d și idft_1d rămân complet secvențiale, deoarece în MPI
 nu are sens nested parallelism, iar procesele lucrează pe date separate; paralelizarea am facut-o la nivelul DFT 2D. Pentru dft_2d/idft_2d am împărțit matricea pe rânduri și apoi pe coloane: fiecare proces primește un chunk, aplică dft_1d secvențial pe rândurile/coloanele sale, iar rezultatele sunt sincronizate între procese prin MPI_Bcast (fiecare proces trimite partea sa către celelalte). În compress_channel_fft am paralelizat calculele locale de magnitudine maximă și numărul de coeficienți păstrați, folosind MPI_Allreduce pentru a obține valoarea globală (echivalentul reduction din OpenMP). Procesarea canalelor RGB este paralelizată la nivel înalt: dacă există ≥3 procese, acestea sunt împărțite în 3 grupuri cu MPI_Comm_split, fiecare grup procesând independent un canal (Red/Green/Blue), iar la final canalele sunt sincronizate între grupuri prin broadcast-uri.
+
+## Saptamana 3 -> 03.12.2025 - 09.12.2025
+
+Pentru partea de OpenMP am incercat sa optimizez algoritmul de paralelizare si am ajuns la concluzia ca nu avea sens sa paralelizez calcularea magnitudinii si aplicarea pragului. De asemenea, overhead-ul de a crea threaduri in interiorul functiilor dft_1d si idft_1d este prea mare, asa ca am eliminat acea paralelizare.
+
+Pe cluster am inceput sa testez implementarea finala de OpenMP cu numar diferit de threaduri si diferite chunk sizes. In paralelizarea DFT nu are sens sa folosim scheduling dynamic pentru ca randurile si coloanele au timp aproximativ egal de executie. Rezultatele obtinute sunt urmatoarele:
+
+| Threads | Default | Chunk 400 | Chunk 200 | Chunk 100 | Chunk 50 | Chunk 25 | Chunk 10 | Chunk 5 |
+|--------:|--------:|----------:|----------:|----------:|---------:|---------:|---------:|--------:|
+| 1       | 54.0    | –         | –         | –         | –        | –        | –        | –       |
+| 2       | 40.0    | 40.0      | 40.0      | 40.0      | 40.0     | 40.0     | 40.0     | 40.0    |
+| 4       | 20.9    | 25.0      | 21.0      | 21.3      | 21.2     | 20.9     | 23.4     | 21.4    |
+| 8       | 12.0    | 21.2      | 16.0      | 12.1      | 12.5     | 14.5     | 11.5     | 11.6    |
+| 12      | 8.2     | 8.3       | 10.5      | 10.6      | 8.3      | 9.1      | 8.4      | 8.6     |
+| 16      | 6.35    | 19.4      | 16.1      | 15.3      | 15.2     | 11.3     | 11.1     | 6.4     |
+| 32      | 3.55    | 18.5      | 9.8       | 5.5       | 4.1      | 5.5      | 3.3      | 3.3     |
+
+Bazat pe rezultatele obtinute pot face graficele de speedup si eficienta pentru scheduling static cu chunk size default:
+![Speedup OpenMP](openmp_images/speedup.png)
+![Eficienta OpenMP](openmp_images/efficiency.png)
