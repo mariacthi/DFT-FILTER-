@@ -112,3 +112,13 @@ Bazat pe rezultatele obtinute pot face graficele de speedup si eficienta pentru 
 
 Pentru partea de Pthreads am optimizat codul, optimizand procesarea imaginilor prin DFT2D. 
 In DFT2D am impartit in 2 faze: in faza 1 avem paralelizarea transformarii pe randuri si in faza 2 avem paralelizarea tranformarii pe coloane. Am folosit si bariere pentru sincronizare. In main, pentru cele 3 canale RGB, este folosit cate un thread. Am evitat paralelizarea in dft_1d si idft_1d, deoarece crea overhead si am eliminat paralelizarea inutila pentru operatii simple.
+
+| Threads | Default |
+|--------:|--------:|
+| 1       | 55.6    |
+| 2       | 28.34   |
+| 4       | 19.09   |
+| 8       | 13.34   |
+| 12      | 8.11    |
+| 16      | 7.61    |
+| 32      | 4.52    |
