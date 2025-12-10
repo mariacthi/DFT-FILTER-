@@ -109,3 +109,6 @@ Pe cluster am inceput sa testez implementarea finala de OpenMP cu numar diferit 
 Bazat pe rezultatele obtinute pot face graficele de speedup si eficienta pentru scheduling static cu chunk size default:
 ![Speedup OpenMP](openmp_images/speedup.png)
 ![Eficienta OpenMP](openmp_images/efficiency.png)
+
+Pentru partea de Pthreads am optimizat codul, optimizand procesarea imaginilor prin DFT2D. 
+In DFT2D am impartit in 2 faze: in faza 1 avem paralelizarea transformarii pe randuri si in faza 2 avem paralelizarea tranformarii pe coloane. Am folosit si bariere pentru sincronizare. In main, pentru cele 3 canale RGB, este folosit cate un thread. Am evitat paralelizarea in dft_1d si idft_1d, deoarece crea overhead si am eliminat paralelizarea inutila pentru operatii simple.
