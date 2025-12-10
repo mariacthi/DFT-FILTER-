@@ -87,8 +87,8 @@ Am facut o prima implementare paralela cu OpenMP, o implementare "dummy" care pa
 
 Am realizat o prima implementare paralela pentru Ptreads, in care am paralelizat buclele exterioare ale DFT2D si IDFT2D, procesarea canalelor RGB, calculul magnitudinii maxime si aplicarea filtrului. Pentru functiile dft/idft1D am 12 threaduri care vor paraleliza bucla k, iar la dft/idft2d am paralelizat pe doua faze: 12 threaduri pe randuri si 12 pe coloana. Fiecare thread apeleaza functia dft_1d() care intern va crea alte 12 threaduri. In main exista cate un thread pentru fiecare canal adica 3 threaduri.Compress_channle_fft() va crea intern 12 threaduri(nested parallelism) de fiecare dara cand va fi apelata de unul din canalele RGB. Codul foloseste si bariere custom pentru sincronizare intre threaduri si mutex pentru protejarea outputului la consola. Pe masina locala va rula 9.7 secunde.
 
-Am realizat prima implementare si pentru MPI: funcțiile dft_1d și idft_1d rămân complet secvențiale, deoarece în MPI
-nu are sens nested parallelism, iar procesele lucrează pe date separate; paralelizarea am facut-o la nivelul DFT 2D. Pentru dft_2d/idft_2d am împărțit matricea pe rânduri și apoi pe coloane: fiecare proces primește un chunk, aplică dft_1d secvențial pe rândurile/coloanele sale, iar rezultatele sunt sincronizate între procese prin MPI_Bcast (fiecare proces trimite partea sa către celelalte). În compress_channel_fft am paralelizat calculele locale de magnitudine maximă și numărul de coeficienți păstrați, folosind MPI_Allreduce pentru a obține valoarea globală (echivalentul reduction din OpenMP). Procesarea canalelor RGB este paralelizată la nivel înalt: dacă există ≥3 procese, acestea sunt împărțite în 3 grupuri cu MPI_Comm_split, fiecare grup procesând independent un canal (Red/Green/Blue), iar la final canalele sunt sincronizate între grupuri prin broadcast-uri.
+Am realizat prima implementare si pentru MPI: functiile dft_1d si idft_1d raman complet secventiale, deoarece in MPI
+nu are sens nested parallelism, iar procesele lucreaza pe date separate; paralelizarea am facut-o la nivelul DFT 2D. Pentru dft_2d/idft_2d am impartit matricea pe randuri si apoi pe coloane: fiecare proces primeste un chunk, aplica dft_1d secvential pe randurile/coloanele sale, iar rezultatele sunt sincronizate intre procese prin MPI_Bcast (fiecare proces trimite partea sa catre celelalte). In compress_channel_fft am paralelizat calculele locale de magnitudine maxima si numarul de coeficienti pastrati, folosind MPI_Allreduce pentru a obtine valoarea globala (echivalentul reduction din OpenMP). Procesarea canalelor RGB este paralelizata la nivel inalt: daca exista ≥3 procese, acestea sunt impartite in 3 grupuri cu MPI_Comm_split, fiecare grup procesand independent un canal (Red/Green/Blue), iar la final canalele sunt sincronizate intre grupuri prin broadcast-uri.
 
 ## Saptamana 3 -> 03.12.2025 - 09.12.2025
 
@@ -110,10 +110,10 @@ Bazat pe rezultatele obtinute pot face graficele de speedup si eficienta pentru 
 ![Speedup OpenMP](openmp_images/speedup.png)
 ![Eficienta OpenMP](openmp_images/efficiency.png)
 
-Pentru partea de Pthreads am optimizat codul, optimizand procesarea imaginilor prin DFT2D. 
+Pentru partea de Pthreads am optimizat codul, optimizand procesarea imaginilor prin DFT2D.
 In DFT2D am impartit in 2 faze: in faza 1 avem paralelizarea transformarii pe randuri si in faza 2 avem paralelizarea tranformarii pe coloane. Am folosit si bariere pentru sincronizare. In main, pentru cele 3 canale RGB, este folosit cate un thread. Am evitat paralelizarea in dft_1d si idft_1d, deoarece crea overhead si am eliminat paralelizarea inutila pentru operatii simple.
 
-| Threads | Default |
+| Threads | Timpi   |
 |--------:|--------:|
 | 1       | 55.6    |
 | 2       | 28.34   |
@@ -122,3 +122,15 @@ In DFT2D am impartit in 2 faze: in faza 1 avem paralelizarea transformarii pe ra
 | 12      | 8.11    |
 | 16      | 7.61    |
 | 32      | 4.52    |
+
+La codul de MPI, am incercat sa optimizez codul, realizand o varianta care utilizeaza o abordare mai eficienta bazata pe **MPI_Scatterv** si **MPI_Gatherv** pentru distribuirea si colectarea datelor intre procese. In aceasta varianta, procesul root imparte matricea in chunk-uri de dimensiuni calculate dinamic (tinand cont de cazul cand numarul de randuri/coloane nu se imparte exact la numarul de procese) si trimite fiecarui proces doar portiunea sa de lucru prin `MPI_Scatterv`. Dupa procesare, datele sunt colectate inapoi cu `MPI_Gatherv`. Aceasta metoda minimizeaza volumul de date transmis initial, deoarece fiecare proces primeste doar datele necesare calculelor sale. Principala diferenta consta in faptul ca varianta cu Scatter/Gather transmite datele doar catre procesele care au nevoie de ele, in timp ce varianta cu Broadcast replica toate datele pe toate procesele (comunicatie colectiva redundanta).
+
+| Threads | Timpi   |
+|--------:|--------:|
+| 1       | 1m20s   |
+| 2       | 41.61   |
+| 4       | 36.80   |
+| 8       | 19.03   |
+| 12      | 10.88   |
+| 16      | 9.53    |
+| 32      | 7.58    |
