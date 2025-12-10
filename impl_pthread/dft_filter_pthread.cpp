@@ -14,7 +14,7 @@ using namespace std;
 
 const double PI = M_PI;
 
-// ============= DFT 1D (Sequential - no nested parallelism) =============
+//serial dft1d and idft1d
 
 vector<complex<double>> dft_1d(const vector<complex<double>> &signal)
 {
@@ -48,8 +48,6 @@ vector<complex<double>> idft_1d(const vector<complex<double>> &signal)
     }
     return result;
 }
-
-// ============= DFT 2D with pthreads (parallel rows/cols) =============
 
 typedef struct {
     int thread_id;
@@ -131,7 +129,7 @@ vector<vector<complex<double>>> dft_2d(const vector<vector<complex<double>>> &im
     vector<vector<complex<double>>> temp(rows, vector<complex<double>>(cols));
     vector<vector<complex<double>>> result(rows, vector<complex<double>>(cols));
     
-    // Phase 1: Transform rows
+    // Phase 1 - Transform rows
     {
         pthread_t threads[NUM_THREADS];
         dft_2d_row_args_t args[NUM_THREADS];
@@ -156,7 +154,7 @@ vector<vector<complex<double>>> dft_2d(const vector<vector<complex<double>>> &im
         pthread_barrier_destroy(&barrier);
     }
     
-    // Phase 2: Transform columns
+    // Phase 2 - Transform columns
     {
         pthread_t threads[NUM_THREADS];
         dft_2d_col_args_t args[NUM_THREADS];
@@ -192,7 +190,7 @@ vector<vector<complex<double>>> idft_2d(const vector<vector<complex<double>>> &f
     vector<vector<complex<double>>> temp(rows, vector<complex<double>>(cols));
     vector<vector<complex<double>>> result(rows, vector<complex<double>>(cols));
     
-    // Phase 1: Transform rows (inverse)
+    // Phase 1- Transform rows
     {
         pthread_t threads[NUM_THREADS];
         dft_2d_row_args_t args[NUM_THREADS];
@@ -217,7 +215,7 @@ vector<vector<complex<double>>> idft_2d(const vector<vector<complex<double>>> &f
         pthread_barrier_destroy(&barrier);
     }
     
-    // Phase 2: Transform columns (inverse)
+    // Phase 2-Transform columns
     {
         pthread_t threads[NUM_THREADS];
         dft_2d_col_args_t args[NUM_THREADS];
@@ -246,7 +244,7 @@ vector<vector<complex<double>>> idft_2d(const vector<vector<complex<double>>> &f
     return result;
 }
 
-// ============= COMPRESSION =============
+// compression
 
 typedef struct {
     int thread_id;
@@ -399,8 +397,6 @@ void compress_channel_fft(const vector<vector<double>> &channel,
         }
     }
 }
-
-// ============= MAIN =============
 
 typedef struct {
     const vector<vector<double>> *channel;
