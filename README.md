@@ -134,3 +134,20 @@ La codul de MPI, am incercat sa optimizez codul, realizand o varianta care utili
 | 12      | 10.88   |
 | 16      | 9.53    |
 | 32      | 7.58    |
+
+## Saptamana 4 -> 10.12.2025 - 16.12.2025
+
+Am luat una din primele implementari dummy pentru OpenMP pentru ca continea cele mai multe bucle paralelizate si am inceput sa elimin din aceste
+paralelizari ca sa vad care din ele aduceau un beneficiu semnificativ. Am observat ca cele cateva teste facute de mine la inceput au dus la versiunea finala corecta dar dupa aceste teste sunt acum sigur de paralelizarea finala. Trec rezultatele mai jos pentru 8 threaduri si scheduling static.
+
+| Bucla                                  | Timp    |
+|---------------------------------------:|--------:|
+| Toate buclele                          | 14.2s   |
+| Fara reduction pentru max magnetitude  | 14.4s   |
+| Fara reduction pentru coeficienti      | 14.2s   |
+| Fara DFT1D                             | 14.3s   |
+| Fara iDFT1D                            | 13.2s   |
+| Fara DFT2D pe randuri                  | 16.3s   |
+| Fara DFT2D pe coloane                  | 17.8s   |
+| Fara iDFT2D pe randuri                 | 21s     |
+| Fara iDFT2D pe coloane                 | 22.3s   |
