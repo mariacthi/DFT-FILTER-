@@ -151,3 +151,8 @@ paralelizari ca sa vad care din ele aduceau un beneficiu semnificativ. Am observ
 | Fara DFT2D pe coloane                  | 17.8s   |
 | Fara iDFT2D pe randuri                 | 21s     |
 | Fara iDFT2D pe coloane                 | 22.3s   |
+
+
+Bazat pe rezultatele obtinute saptamana trecuta pentru pthreads am facut graficele de speedup si eficienta:
+![Speedup Pthreads](pthread_images/speedup_pthreads.png)
+![Eficienta Pthreads](pthread_images/efficiency_pthreads.png)
