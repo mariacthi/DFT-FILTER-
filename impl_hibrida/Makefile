@@ -1,5 +1,5 @@
 build:
-	mpic++ -O0 -o dft_filter_hibrid dft_filter_hibrid.cpp
+	mpic++ -O0 -fopenmp -o dft_filter_hibrid dft_filter_hibrid.cpp
 
 clean:
 	rm -f dft_filter_hibrid

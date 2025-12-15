@@ -176,3 +176,14 @@ Deoarece codul functioneaza prin a imparti thread-urile pe cele 3 canale RGB, se
 
 ![Speedup comparativ](comp_images/speedup_comparativ.png)
 ![Eficienta comparativa](comp_images/eficienta_comparativa.png)
+
+
+## Implementare hibrida
+
+La implementarea hibrida am impartit procesele MPI in 3 grupuri, fiecare grup procesand un canal RGB. In interiorul fiecarui proces MPI am folosit MPI si am paralelizat mai multe bucle decat la implementarea OpenMP. Am testat pentru 3 procese MPI si 2/4/8 threaduri OpenMP in fiecare proces MPI.
+
+| Threads | Timpi   |
+|--------:|--------:|
+| 2       | 15.3s   |
+| 4       | 8.8s    |
+| 8       | 5.3s    |
