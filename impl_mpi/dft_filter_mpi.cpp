@@ -44,10 +44,6 @@ vector<complex<double>> idft_1d(const vector<complex<double>> &signal) {
     return result;
 }
 
-// DFT 2D / IDFT 2D - PARALELIZARE PE RÂNDURI/COLOANE
-// Distribuim randurile/coloanele intre procese
-// Fiecare proces apelează dft_1d secvențial pentru datele sale
-
 vector<vector<complex<double>>> dft_2d(const vector<vector<complex<double>>> &image, MPI_Comm comm) {
     int rank, size;
     MPI_Comm_rank(comm, &rank);
@@ -56,67 +52,147 @@ vector<vector<complex<double>>> dft_2d(const vector<vector<complex<double>>> &im
     int rows = image.size();
     int cols = image[0].size();
 
-    vector<vector<complex<double>>> temp(rows, vector<complex<double>>(cols));
-    vector<vector<complex<double>>> result(rows, vector<complex<double>>(cols));
+    // Calculate sendcounts and displacements for rows
+    vector<int> sendcounts(size), displs(size);
+    int base_chunk = rows / size;
+    int remainder = rows % size;
 
-    //1. Distribuie randurile între procese
-    int chunk_size = (rows + size - 1) / size;
-    int start_row = rank * chunk_size;
-    int end_row = min(start_row + chunk_size, rows);
-
-    // Fiecare proces apeleaza dft_1d secvențial pentru randurile sale
-    for (int i = start_row; i < end_row; ++i) {
-        temp[i] = dft_1d(image[i]);
+    int offset = 0;
+    for (int i = 0; i < size; ++i) {
+        sendcounts[i] = (base_chunk + (i < remainder ? 1 : 0)) * cols * 2;
+        displs[i] = offset;
+        offset += sendcounts[i];
     }
 
-    // Fiecare proces trimite randurile sale catre toate celelalte
-    for (int i = 0; i < rows; ++i) {
-        int owner = min(i / chunk_size, size - 1);
-        MPI_Bcast(temp[i].data(), cols * 2, MPI_DOUBLE, owner, comm);
-    }
+    int local_rows = base_chunk + (rank < remainder ? 1 : 0);
 
-    MPI_Barrier(comm);
-
-    //2. Distribuie coloanele între procese
-    int col_chunk_size = (cols + size - 1) / size;
-    int start_col = rank * col_chunk_size;
-    int end_col = min(start_col + col_chunk_size, cols);
-
-    // Proceseaza coloanele cu dft_1d secvențial
-    vector<vector<complex<double>>> local_result(rows, vector<complex<double>>(cols, 0));
-    for (int j = start_col; j < end_col; ++j) {
-        vector<complex<double>> column(rows);
+    // Flatten image data for scattering
+    vector<double> flat_image;
+    if (rank == 0) {
+        flat_image.resize(rows * cols * 2);
         for (int i = 0; i < rows; ++i) {
-            column[i] = temp[i][j];
-        }
-
-        vector<complex<double>> transformed_col = dft_1d(column);
-
-        for (int i = 0; i < rows; ++i) {
-            local_result[i][j] = transformed_col[i];
-        }
-    }
-
-    // Combinare rezultate
-    for (int j = 0; j < cols; ++j) {
-        int owner = min(j / col_chunk_size, size - 1);
-        vector<double> col_data(rows * 2);
-
-        if (rank == owner) {
-            for (int i = 0; i < rows; ++i) {
-                col_data[i * 2] = local_result[i][j].real();
-                col_data[i * 2 + 1] = local_result[i][j].imag();
+            for (int j = 0; j < cols; ++j) {
+                flat_image[i * cols * 2 + j * 2] = image[i][j].real();
+                flat_image[i * cols * 2 + j * 2 + 1] = image[i][j].imag();
             }
         }
+    }
 
-        MPI_Bcast(col_data.data(), rows * 2, MPI_DOUBLE, owner, comm);
+    // Scatter rows to all processes
+    vector<double> local_data(local_rows * cols * 2);
+    MPI_Scatterv(flat_image.data(), sendcounts.data(), displs.data(), MPI_DOUBLE,
+                 local_data.data(), sendcounts[rank], MPI_DOUBLE, 0, comm);
 
-        for (int i = 0; i < rows; ++i) {
-            result[i][j] = complex<double>(col_data[i * 2], col_data[i * 2 + 1]);
+    // Convert back to complex and process rows
+    vector<vector<complex<double>>> local_rows_data(local_rows, vector<complex<double>>(cols));
+    for (int i = 0; i < local_rows; ++i) {
+        for (int j = 0; j < cols; ++j) {
+            local_rows_data[i][j] = complex<double>(
+                local_data[i * cols * 2 + j * 2],
+                local_data[i * cols * 2 + j * 2 + 1]
+            );
+        }
+        local_rows_data[i] = dft_1d(local_rows_data[i]);
+    }
+
+    // Flatten processed rows
+    for (int i = 0; i < local_rows; ++i) {
+        for (int j = 0; j < cols; ++j) {
+            local_data[i * cols * 2 + j * 2] = local_rows_data[i][j].real();
+            local_data[i * cols * 2 + j * 2 + 1] = local_rows_data[i][j].imag();
         }
     }
 
-    MPI_Barrier(comm);
+    // Gather all rows back
+    vector<double> gathered_rows;
+    if (rank == 0) {
+        gathered_rows.resize(rows * cols * 2);
+    }
+    MPI_Gatherv(local_data.data(), sendcounts[rank], MPI_DOUBLE,
+                gathered_rows.data(), sendcounts.data(), displs.data(), MPI_DOUBLE, 0, comm);
+
+    // Broadcast the result to all processes
+    if (rank != 0) {
+        gathered_rows.resize(rows * cols * 2);
+    }
+    MPI_Bcast(gathered_rows.data(), rows * cols * 2, MPI_DOUBLE, 0, comm);
+
+    // Convert to matrix form
+    vector<vector<complex<double>>> temp(rows, vector<complex<double>>(cols));
+    for (int i = 0; i < rows; ++i) {
+        for (int j = 0; j < cols; ++j) {
+            temp[i][j] = complex<double>(
+                gathered_rows[i * cols * 2 + j * 2],
+                gathered_rows[i * cols * 2 + j * 2 + 1]
+            );
+        }
+    }
+
+    // Now process columns - distribute columns among processes
+    vector<int> col_sendcounts(size), col_displs(size);
+    int base_col_chunk = cols / size;
+    int col_remainder = cols % size;
+
+    offset = 0;
+    for (int i = 0; i < size; ++i) {
+        col_sendcounts[i] = (base_col_chunk + (i < col_remainder ? 1 : 0)) * rows * 2;
+        col_displs[i] = offset;
+        offset += col_sendcounts[i];
+    }
+
+    int local_cols = base_col_chunk + (rank < col_remainder ? 1 : 0);
+
+    // Transpose and flatten for column processing
+    vector<double> flat_cols(cols * rows * 2);
+    for (int j = 0; j < cols; ++j) {
+        for (int i = 0; i < rows; ++i) {
+            flat_cols[j * rows * 2 + i * 2] = temp[i][j].real();
+            flat_cols[j * rows * 2 + i * 2 + 1] = temp[i][j].imag();
+        }
+    }
+
+    // Scatter columns
+    vector<double> local_cols_data(local_cols * rows * 2);
+    MPI_Scatterv(flat_cols.data(), col_sendcounts.data(), col_displs.data(), MPI_DOUBLE,
+                 local_cols_data.data(), col_sendcounts[rank], MPI_DOUBLE, 0, comm);
+
+    // Process columns
+    vector<vector<complex<double>>> local_cols_complex(local_cols, vector<complex<double>>(rows));
+    for (int j = 0; j < local_cols; ++j) {
+        for (int i = 0; i < rows; ++i) {
+            local_cols_complex[j][i] = complex<double>(
+                local_cols_data[j * rows * 2 + i * 2],
+                local_cols_data[j * rows * 2 + i * 2 + 1]
+            );
+        }
+        local_cols_complex[j] = dft_1d(local_cols_complex[j]);
+    }
+
+    // Flatten processed columns
+    for (int j = 0; j < local_cols; ++j) {
+        for (int i = 0; i < rows; ++i) {
+            local_cols_data[j * rows * 2 + i * 2] = local_cols_complex[j][i].real();
+            local_cols_data[j * rows * 2 + i * 2 + 1] = local_cols_complex[j][i].imag();
+        }
+    }
+
+    // Gather columns back
+    MPI_Gatherv(local_cols_data.data(), col_sendcounts[rank], MPI_DOUBLE,
+                flat_cols.data(), col_sendcounts.data(), col_displs.data(), MPI_DOUBLE, 0, comm);
+
+    // Broadcast result
+    MPI_Bcast(flat_cols.data(), cols * rows * 2, MPI_DOUBLE, 0, comm);
+
+    // Convert back to row-major matrix
+    vector<vector<complex<double>>> result(rows, vector<complex<double>>(cols));
+    for (int j = 0; j < cols; ++j) {
+        for (int i = 0; i < rows; ++i) {
+            result[i][j] = complex<double>(
+                flat_cols[j * rows * 2 + i * 2],
+                flat_cols[j * rows * 2 + i * 2 + 1]
+            );
+        }
+    }
 
     return result;
 }
@@ -129,64 +205,146 @@ vector<vector<complex<double>>> idft_2d(const vector<vector<complex<double>>> &f
     int rows = freq.size();
     int cols = freq[0].size();
 
-    vector<vector<complex<double>>> temp(rows, vector<complex<double>>(cols));
-    vector<vector<complex<double>>> result(rows, vector<complex<double>>(cols));
+    // Calculate sendcounts and displacements
+    vector<int> sendcounts(size), displs(size);
+    int base_chunk = rows / size;
+    int remainder = rows % size;
 
-    //1. Distribuie randurile intre procese
-    int chunk_size = (rows + size - 1) / size;
-    int start_row = rank * chunk_size;
-    int end_row = min(start_row + chunk_size, rows);
-
-    for (int i = start_row; i < end_row; ++i) {
-        temp[i] = idft_1d(freq[i]);
+    int offset = 0;
+    for (int i = 0; i < size; ++i) {
+        sendcounts[i] = (base_chunk + (i < remainder ? 1 : 0)) * cols * 2;
+        displs[i] = offset;
+        offset += sendcounts[i];
     }
 
-    for (int i = 0; i < rows; ++i) {
-        int owner = min(i / chunk_size, size - 1);
-        MPI_Bcast(temp[i].data(), cols * 2, MPI_DOUBLE, owner, comm);
-    }
+    int local_rows = base_chunk + (rank < remainder ? 1 : 0);
 
-    MPI_Barrier(comm);
-
-    //2. Distribuie coloanele intre procese
-    int col_chunk_size = (cols + size - 1) / size;
-    int start_col = rank * col_chunk_size;
-    int end_col = min(start_col + col_chunk_size, cols);
-
-    vector<vector<complex<double>>> local_result(rows, vector<complex<double>>(cols, 0));
-    for (int j = start_col; j < end_col; ++j) {
-        vector<complex<double>> column(rows);
+    // Flatten and scatter rows
+    vector<double> flat_freq;
+    if (rank == 0) {
+        flat_freq.resize(rows * cols * 2);
         for (int i = 0; i < rows; ++i) {
-            column[i] = temp[i][j];
-        }
-
-        vector<complex<double>> transformed_col = idft_1d(column);
-
-        for (int i = 0; i < rows; ++i) {
-            local_result[i][j] = transformed_col[i];
-        }
-    }
-
-    // Combinare rezultate
-    for (int j = 0; j < cols; ++j) {
-        int owner = min(j / col_chunk_size, size - 1);
-        vector<double> col_data(rows * 2);
-
-        if (rank == owner) {
-            for (int i = 0; i < rows; ++i) {
-                col_data[i * 2] = local_result[i][j].real();
-                col_data[i * 2 + 1] = local_result[i][j].imag();
+            for (int j = 0; j < cols; ++j) {
+                flat_freq[i * cols * 2 + j * 2] = freq[i][j].real();
+                flat_freq[i * cols * 2 + j * 2 + 1] = freq[i][j].imag();
             }
         }
+    }
 
-        MPI_Bcast(col_data.data(), rows * 2, MPI_DOUBLE, owner, comm);
+    vector<double> local_data(local_rows * cols * 2);
+    MPI_Scatterv(flat_freq.data(), sendcounts.data(), displs.data(), MPI_DOUBLE,
+                 local_data.data(), sendcounts[rank], MPI_DOUBLE, 0, comm);
 
-        for (int i = 0; i < rows; ++i) {
-            result[i][j] = complex<double>(col_data[i * 2], col_data[i * 2 + 1]);
+    // Process rows with IDFT
+    vector<vector<complex<double>>> local_rows_data(local_rows, vector<complex<double>>(cols));
+    for (int i = 0; i < local_rows; ++i) {
+        for (int j = 0; j < cols; ++j) {
+            local_rows_data[i][j] = complex<double>(
+                local_data[i * cols * 2 + j * 2],
+                local_data[i * cols * 2 + j * 2 + 1]
+            );
+        }
+        local_rows_data[i] = idft_1d(local_rows_data[i]);
+    }
+
+    // Flatten processed rows
+    for (int i = 0; i < local_rows; ++i) {
+        for (int j = 0; j < cols; ++j) {
+            local_data[i * cols * 2 + j * 2] = local_rows_data[i][j].real();
+            local_data[i * cols * 2 + j * 2 + 1] = local_rows_data[i][j].imag();
         }
     }
 
-    MPI_Barrier(comm);
+    // Gather rows
+    vector<double> gathered_rows;
+    if (rank == 0) {
+        gathered_rows.resize(rows * cols * 2);
+    }
+    MPI_Gatherv(local_data.data(), sendcounts[rank], MPI_DOUBLE,
+                gathered_rows.data(), sendcounts.data(), displs.data(), MPI_DOUBLE, 0, comm);
+
+    // Broadcast
+    if (rank != 0) {
+        gathered_rows.resize(rows * cols * 2);
+    }
+    MPI_Bcast(gathered_rows.data(), rows * cols * 2, MPI_DOUBLE, 0, comm);
+
+    // Convert to matrix
+    vector<vector<complex<double>>> temp(rows, vector<complex<double>>(cols));
+    for (int i = 0; i < rows; ++i) {
+        for (int j = 0; j < cols; ++j) {
+            temp[i][j] = complex<double>(
+                gathered_rows[i * cols * 2 + j * 2],
+                gathered_rows[i * cols * 2 + j * 2 + 1]
+            );
+        }
+    }
+
+    // Process columns
+    vector<int> col_sendcounts(size), col_displs(size);
+    int base_col_chunk = cols / size;
+    int col_remainder = cols % size;
+
+    offset = 0;
+    for (int i = 0; i < size; ++i) {
+        col_sendcounts[i] = (base_col_chunk + (i < col_remainder ? 1 : 0)) * rows * 2;
+        col_displs[i] = offset;
+        offset += col_sendcounts[i];
+    }
+
+    int local_cols = base_col_chunk + (rank < col_remainder ? 1 : 0);
+
+    // Transpose and flatten
+    vector<double> flat_cols(cols * rows * 2);
+    for (int j = 0; j < cols; ++j) {
+        for (int i = 0; i < rows; ++i) {
+            flat_cols[j * rows * 2 + i * 2] = temp[i][j].real();
+            flat_cols[j * rows * 2 + i * 2 + 1] = temp[i][j].imag();
+        }
+    }
+
+    // Scatter columns
+    vector<double> local_cols_data(local_cols * rows * 2);
+    MPI_Scatterv(flat_cols.data(), col_sendcounts.data(), col_displs.data(), MPI_DOUBLE,
+                 local_cols_data.data(), col_sendcounts[rank], MPI_DOUBLE, 0, comm);
+
+    // Process columns
+    vector<vector<complex<double>>> local_cols_complex(local_cols, vector<complex<double>>(rows));
+    for (int j = 0; j < local_cols; ++j) {
+        for (int i = 0; i < rows; ++i) {
+            local_cols_complex[j][i] = complex<double>(
+                local_cols_data[j * rows * 2 + i * 2],
+                local_cols_data[j * rows * 2 + i * 2 + 1]
+            );
+        }
+        local_cols_complex[j] = idft_1d(local_cols_complex[j]);
+    }
+
+    // Flatten processed columns
+    for (int j = 0; j < local_cols; ++j) {
+        for (int i = 0; i < rows; ++i) {
+            local_cols_data[j * rows * 2 + i * 2] = local_cols_complex[j][i].real();
+            local_cols_data[j * rows * 2 + i * 2 + 1] = local_cols_complex[j][i].imag();
+        }
+    }
+
+    // Gather columns
+    MPI_Gatherv(local_cols_data.data(), col_sendcounts[rank], MPI_DOUBLE,
+                flat_cols.data(), col_sendcounts.data(), col_displs.data(), MPI_DOUBLE, 0, comm);
+
+    // Broadcast
+    MPI_Bcast(flat_cols.data(), cols * rows * 2, MPI_DOUBLE, 0, comm);
+
+    // Convert back to row-major
+    vector<vector<complex<double>>> result(rows, vector<complex<double>>(cols));
+    for (int j = 0; j < cols; ++j) {
+        for (int i = 0; i < rows; ++i) {
+            result[i][j] = complex<double>(
+                flat_cols[j * rows * 2 + i * 2],
+                flat_cols[j * rows * 2 + i * 2 + 1]
+            );
+        }
+    }
 
     return result;
 }
@@ -201,22 +359,35 @@ void compress_channel_fft(const vector<vector<double>> &channel,
 
     output.resize(height, vector<double>(width, 0));
 
-    // Conversie la complex (fiecare proces face asta - date replicate)
+    // Convert to complex
     vector<vector<complex<double>>> complex_channel(height, vector<complex<double>>(width));
     for (int i = 0; i < height; ++i) {
         for (int j = 0; j < width; ++j) {
             complex_channel[i][j] = complex<double>(channel[i][j], 0);
         }
     }
+
     vector<vector<complex<double>>> freq_domain = dft_2d(complex_channel, comm);
 
-    // #pragma omp parallel for reduction(max:max_magnitude)
-    int chunk_size = (height + size - 1) / size;
-    int start_i = rank * chunk_size;
-    int end_i = min(start_i + chunk_size, height);
+    // Find max magnitude using scatter/gather pattern
+    vector<int> sendcounts(size), displs(size);
+    int base_chunk = height / size;
+    int remainder = height % size;
 
+    int offset = 0;
+    for (int i = 0; i < size; ++i) {
+        sendcounts[i] = base_chunk + (i < remainder ? 1 : 0);
+        displs[i] = offset;
+        offset += sendcounts[i];
+    }
+
+    int local_rows = sendcounts[rank];
     double local_max = 0.0;
-    for (int i = start_i; i < end_i; ++i) {
+
+    int start_row = displs[rank];
+    int end_row = start_row + local_rows;
+
+    for (int i = start_row; i < end_row; ++i) {
         for (int j = 0; j < width; ++j) {
             double mag = abs(freq_domain[i][j]);
             if (mag > local_max) {
@@ -225,15 +396,14 @@ void compress_channel_fft(const vector<vector<double>> &channel,
         }
     }
 
-    // MPI reduction pentru max (echivalent cu reduction(max:))
     double global_max = 0.0;
     MPI_Allreduce(&local_max, &global_max, 1, MPI_DOUBLE, MPI_MAX, comm);
 
     double threshold = global_max * THRESHOLD_FACTOR;
 
-    // #pragma omp parallel for reduction(+:coeffs_kept)
+    // Apply threshold
     int local_coeffs = 0;
-    for (int i = start_i; i < end_i; ++i) {
+    for (int i = start_row; i < end_row; ++i) {
         for (int j = 0; j < width; ++j) {
             if (abs(freq_domain[i][j]) < threshold) {
                 freq_domain[i][j] = complex<double>(0, 0);
@@ -246,13 +416,36 @@ void compress_channel_fft(const vector<vector<double>> &channel,
     int global_coeffs = 0;
     MPI_Allreduce(&local_coeffs, &global_coeffs, 1, MPI_INT, MPI_SUM, comm);
 
+    // Share modified frequency data using Allgatherv
+    vector<double> flat_freq(height * width * 2);
+    vector<double> local_freq(local_rows * width * 2);
 
-    for (int i = 0; i < height; ++i) {
-        int owner = min(i / chunk_size, size - 1);
-        MPI_Bcast(freq_domain[i].data(), width * 2, MPI_DOUBLE, owner, comm);
+    for (int i = 0; i < local_rows; ++i) {
+        for (int j = 0; j < width; ++j) {
+            local_freq[i * width * 2 + j * 2] = freq_domain[start_row + i][j].real();
+            local_freq[i * width * 2 + j * 2 + 1] = freq_domain[start_row + i][j].imag();
+        }
     }
 
-    MPI_Barrier(comm);
+    vector<int> gather_counts(size), gather_displs(size);
+    for (int i = 0; i < size; ++i) {
+        gather_counts[i] = sendcounts[i] * width * 2;
+        gather_displs[i] = displs[i] * width * 2;
+    }
+
+    MPI_Allgatherv(local_freq.data(), gather_counts[rank], MPI_DOUBLE,
+                   flat_freq.data(), gather_counts.data(), gather_displs.data(),
+                   MPI_DOUBLE, comm);
+
+    // Reconstruct freq_domain from gathered data
+    for (int i = 0; i < height; ++i) {
+        for (int j = 0; j < width; ++j) {
+            freq_domain[i][j] = complex<double>(
+                flat_freq[i * width * 2 + j * 2],
+                flat_freq[i * width * 2 + j * 2 + 1]
+            );
+        }
+    }
 
     if (rank == 0) {
         cout << "  Max magnitude: " << global_max << ", Threshold: " << threshold << endl;
@@ -262,7 +455,7 @@ void compress_channel_fft(const vector<vector<double>> &channel,
 
     vector<vector<complex<double>>> reconstructed = idft_2d(freq_domain, comm);
 
-    // Extrage partea reală
+    // Extract real part
     for (int i = 0; i < height; ++i) {
         for (int j = 0; j < width; ++j) {
             output[i][j] = reconstructed[i][j].real();
@@ -295,7 +488,7 @@ int main(int argc, char *argv[]) {
     unsigned char *img = nullptr;
     vector<vector<double>> R, G, B;
 
-    // Doar procesul 0 citește imaginea
+    // Only process 0 reads the image
     if (world_rank == 0) {
         img = stbi_load(input_file.c_str(), &width, &height, &channels, 0);
         if (!img) {
@@ -312,7 +505,7 @@ int main(int argc, char *argv[]) {
             MPI_Abort(MPI_COMM_WORLD, 1);
         }
 
-        // Extrage canalele
+        // Extract channels
         R.resize(height, vector<double>(width, 0));
         G.resize(height, vector<double>(width, 0));
         B.resize(height, vector<double>(width, 0));
@@ -328,7 +521,7 @@ int main(int argc, char *argv[]) {
         stbi_image_free(img);
     }
 
-    // Broadcast dimensiunile imaginii
+    // Broadcast dimensions
     MPI_Bcast(&width, 1, MPI_INT, 0, MPI_COMM_WORLD);
     MPI_Bcast(&height, 1, MPI_INT, 0, MPI_COMM_WORLD);
     MPI_Bcast(&channels, 1, MPI_INT, 0, MPI_COMM_WORLD);
@@ -339,7 +532,8 @@ int main(int argc, char *argv[]) {
         B.resize(height, vector<double>(width, 0));
     }
 
-    // Broadcast datele canalelor
+    // Broadcast channel data using scatter pattern would be better, but keeping simple broadcast here
+    // since it's one-time operation at the start
     for (int i = 0; i < height; ++i) {
         MPI_Bcast(R[i].data(), width, MPI_DOUBLE, 0, MPI_COMM_WORLD);
         MPI_Bcast(G[i].data(), width, MPI_DOUBLE, 0, MPI_COMM_WORLD);

@@ -169,3 +169,10 @@ Bazat pe rezultatele obtinute saptamana trecuta pentru MPI am realizat graficele
 ![Speedup MPI](mpi_images/speedup.png)
 ![Eficienta MPI](mpi_images/efficiency.png)
 Deoarece codul functioneaza prin a imparti thread-urile pe cele 3 canale RGB, se observa o eficienta crescuta pentru valoarea de 12 thread-uri, singurul multiplu de 3 din valorile folosite.
+
+
+# Analiza comparativă a performanței
+
+
+![Speedup comparativ](comp_images/speedup_comparativ.png)
+![Eficienta comparativa](comp_images/eficienta_comparativa.png)
