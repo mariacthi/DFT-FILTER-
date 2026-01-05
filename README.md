@@ -131,7 +131,7 @@ In DFT2D am impartit in 2 faze: in faza 1 avem paralelizarea transformarii pe ra
 **MPI:**
 La codul de MPI, am incercat sa optimizez codul, realizand o varianta care utilizeaza o abordare mai eficienta bazata pe **MPI_Scatterv** si **MPI_Gatherv** pentru distribuirea si colectarea datelor intre procese. In aceasta varianta, procesul root imparte matricea in chunk-uri de dimensiuni calculate dinamic (tinand cont de cazul cand numarul de randuri/coloane nu se imparte exact la numarul de procese) si trimite fiecarui proces doar portiunea sa de lucru prin `MPI_Scatterv`. Dupa procesare, datele sunt colectate inapoi cu `MPI_Gatherv`. Aceasta metoda minimizeaza volumul de date transmis initial, deoarece fiecare proces primeste doar datele necesare calculelor sale. Principala diferenta consta in faptul ca varianta cu Scatter/Gather transmite datele doar catre procesele care au nevoie de ele, in timp ce varianta cu Broadcast replica toate datele pe toate procesele (comunicatie colectiva redundanta).
 
-| Threads | Timpi   |
+| Procese | Timpi   |
 |--------:|--------:|
 | 1       | 1m20s   |
 | 2       | 41.61   |
@@ -187,3 +187,13 @@ La implementarea hibrida am impartit procesele MPI in 3 grupuri, fiecare grup pr
 | 2       | 15.3s   |
 | 4       | 8.8s    |
 | 8       | 5.3s    |
+
+Pe aceeasi implementare hibrida am testat pentru 2 threaduri OpenMP si 2/4/8/12/16 procese MPI.
+
+| Procese | Timpi   |
+|--------:|--------:|
+| 2       | 21.66s  |
+| 4       | 15.09s  |
+| 8       | 8.53s   |
+| 12      | 4.88s   |
+| 16      | 4.05s   |
